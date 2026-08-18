@@ -1,0 +1,8 @@
+streamlit
+pdfplumber
+openpyxl
+simpleeval
+pydantic>=2
+litellm
+python-dotenv
+pytesseract

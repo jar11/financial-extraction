@@ -1,0 +1,9 @@
+jobs/
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.DS_Store
+.pytest_cache/
