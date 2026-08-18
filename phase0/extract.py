@@ -20,6 +20,25 @@ _PROMPT = build_prompt()
 _RECONCILE_TOLERANCE = 1.0
 
 
+def _retry_and_parse(document_text: str, model: str, repair_note: str, fallback: dict) -> dict:
+    """One repair-retry call, parsed defensively: if the retry's own output
+    is ALSO malformed JSON, this returns `fallback` (the last known-good
+    parse) instead of letting json.JSONDecodeError escape uncaught — several
+    call sites used to do a bare json.loads() on a retry's retry with no
+    try/except at all, which crashed the whole extraction on a single bad
+    repair response instead of just keeping what already parsed fine."""
+    raw_retry = call_model_on_text(document_text, _PROMPT, model=model, repair_note=repair_note)
+    try:
+        return json.loads(extract_json_blob(raw_retry))
+    except (ValueError, json.JSONDecodeError) as e:
+        raw_retry2 = call_model_on_text(document_text, _PROMPT, model=model, repair_note=str(e))
+        try:
+            return json.loads(extract_json_blob(raw_retry2))
+        except (ValueError, json.JSONDecodeError) as e2:
+            print(f"  !! repair retry produced malformed JSON twice ({e2}); keeping prior output")
+            return fallback
+
+
 def _reconciliation_repair_note(parsed: dict) -> str | None:
     """Checks every year in a not-yet-validated extraction against the
     source's own reported subtotals (Assets=Liab+Equity, Gross Profit, Net
@@ -216,16 +235,7 @@ def _call_and_parse_with_retry(
             f"\"OTHER\") — do not leave it under a non-canonical key. Return the COMPLETE "
             f"corrected JSON object with every field, not just the ones that changed."
         )
-        raw_retry = call_model_on_text(
-            document_text, _PROMPT, model=model, repair_note=repair_note
-        )
-        try:
-            parsed = json.loads(extract_json_blob(raw_retry))
-        except (ValueError, json.JSONDecodeError) as e:
-            raw_retry2 = call_model_on_text(
-                document_text, _PROMPT, model=model, repair_note=str(e)
-            )
-            parsed = json.loads(extract_json_blob(raw_retry2))
+        parsed = _retry_and_parse(document_text, model, repair_note, fallback=parsed)
         still_unknown = find_unknown_value_fields(parsed)
         if still_unknown:
             print(f"  !! field-name repair retry did not fully resolve: {sorted(still_unknown)}")
@@ -240,12 +250,7 @@ def _call_and_parse_with_retry(
         if not contradiction_note:
             break
         print(f"  ! flag note(s) contradict their own value (pass {attempt + 1}); requesting a targeted fix")
-        raw_retry = call_model_on_text(document_text, _PROMPT, model=model, repair_note=contradiction_note)
-        try:
-            parsed = json.loads(extract_json_blob(raw_retry))
-        except (ValueError, json.JSONDecodeError) as e:
-            raw_retry2 = call_model_on_text(document_text, _PROMPT, model=model, repair_note=str(e))
-            parsed = json.loads(extract_json_blob(raw_retry2))
+        parsed = _retry_and_parse(document_text, model, contradiction_note, fallback=parsed)
     else:
         if _flag_value_contradiction_note(parsed):
             print("  !! contradiction repair did not fully resolve after 3 passes; keeping the last output anyway")
@@ -256,12 +261,7 @@ def _call_and_parse_with_retry(
         for line in repair_note.splitlines()[1:]:
             print(f"   {line}")
         if attempt_reconciliation_repair:
-            raw_retry = call_model_on_text(document_text, _PROMPT, model=model, repair_note=repair_note)
-            try:
-                retried = json.loads(extract_json_blob(raw_retry))
-            except (ValueError, json.JSONDecodeError) as e:
-                raw_retry2 = call_model_on_text(document_text, _PROMPT, model=model, repair_note=str(e))
-                retried = json.loads(extract_json_blob(raw_retry2))
+            retried = _retry_and_parse(document_text, model, repair_note, fallback=parsed)
             still_broken = _reconciliation_repair_note(retried)
             if still_broken:
                 print("  !! reconciliation repair retry did not fully resolve; keeping the retry's output anyway")
