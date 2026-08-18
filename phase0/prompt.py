@@ -48,16 +48,24 @@ _SCHEMA_EXAMPLE = """{
 }"""
 
 
+_ASSET_FIELD_HINTS = {
+    "due_from_related_parties_noncurrent": "includes 'Due from Shareholder'/'Due from Director' — do NOT treat those as needing a different field or as a liability just because the word 'shareholder' appears",
+    "due_from_related_parties_current": "includes 'Due from Shareholder'/'Due from Director' — do NOT treat those as needing a different field or as a liability just because the word 'shareholder' appears",
+}
+
+
 def _format_field_list() -> str:
     lines = []
     lines.append("NON-CURRENT ASSETS (Statement of Financial Position):")
     for row, (name, label) in sorted(ASSET_ROWS.items()):
         if row < 19:
-            lines.append(f"  - {name}: \"{label}\"")
+            hint_str = f"  [{_ASSET_FIELD_HINTS[name]}]" if name in _ASSET_FIELD_HINTS else ""
+            lines.append(f"  - {name}: \"{label}\"{hint_str}")
     lines.append("\nCURRENT ASSETS:")
     for row, (name, label) in sorted(ASSET_ROWS.items()):
         if row >= 19:
-            lines.append(f"  - {name}: \"{label}\"")
+            hint_str = f"  [{_ASSET_FIELD_HINTS[name]}]" if name in _ASSET_FIELD_HINTS else ""
+            lines.append(f"  - {name}: \"{label}\"{hint_str}")
     lines.append("\nEQUITY:")
     for row, (name, label) in sorted(LIABILITY_EQUITY_ROWS.items()):
         if row < 19:
@@ -124,6 +132,16 @@ lease liability" and then leave that field null — if you can name where it's d
 you can read its value from that same place and must put it in "values". A null value
 with a flag admitting the item exists is worse than either fully extracting it or fully
 flagging it MISSING — it is a contradiction and will be treated as a pipeline failure.
+
+MANDATORY FINAL SELF-CHECK — A FIELD'S VALUE MUST NOT CONTRADICT ITS OWN FLAG NOTE: if
+you write a flag on a field whose note concludes the amount actually belongs somewhere
+ELSE (e.g. "this is an asset, not equity — it is reported in other_current_assets
+instead"), that field's OWN "values" entry must be null — never leave the misplaced
+number sitting in the field your own note just said is wrong. Before finalizing, re-read
+every flag note that mentions "instead", "not X", or "reported in [a different field]" —
+if such a note exists for field A but values.A still holds a number, that is a direct
+self-contradiction and must be fixed by nulling out field A (the number belongs only in
+the field the note actually names).
 
 MANDATORY FINAL SELF-CHECK — VALUE MUST MATCH YOUR OWN NOTE, DIGIT FOR DIGIT: whenever a
 flag note states an arithmetic total (e.g. "X less Y and Z, totaling N"), the number N
@@ -274,6 +292,21 @@ doesn't itself present on the face of the statement:
     on the liability side above — both a generic "related party" line and a
     specifically-named shareholder/director line belong to the same related-party
     bucket, they are not different categories.)
+    CRITICAL DIRECTION CHECK — do not let the word "shareholder" pull this line onto the
+    liability/equity side: "Due FROM a Shareholder" (or "Due from Director") is money the
+    shareholder OWES the company — it is an ASSET, and belongs ONLY in
+    due_from_related_parties_current/noncurrent. It is NOT "loans_from_related_party"
+    (that field is the reverse: a loan the company received FROM a related party, i.e.
+    money the COMPANY owes), and it must NEVER be entered as a negative value in
+    "partners_current_account" or any other equity field to "make it act like a
+    liability" — that double-books it as both an asset reduction and an equity
+    reduction, which is not what the source presents. Confirm which side of the
+    Statement of Financial Position (Assets, vs Equity/Liabilities) the line physically
+    sits on in the source — that placement decides the field, not the word
+    "shareholder" appearing in the label. Worked example: "Due from a Shareholder" AED
+    55,949,707 shown under Current Assets -> due_from_related_parties_current=55949707,
+    and it must NOT also appear in loans_from_related_party or as a negative in
+    partners_current_account.
 
 TRADE RECEIVABLES: when the face of the Statement of Financial Position shows ONE
 combined line (typically "Trade and other receivables" or "Trade and other receivables,

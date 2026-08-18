@@ -34,14 +34,32 @@ def _detect_thousands_divisor(ws) -> int:
     return 1_000 if "000" in label else 1
 
 
-def _to_output_units(value: float | None, source_unit_scale: str, divisor: int) -> float | None:
+def _to_output_units(
+    value: float | None,
+    source_unit_scale: str,
+    divisor: int,
+    annualize_factor: float = 1.0,
+) -> float | None:
     # A pandas-backed UI (st.data_editor) represents an empty numeric cell as
     # NaN, not None — guard against that reaching an Excel cell as a literal
     # NaN even though app.py should already normalize it to None first.
     if value is None or (isinstance(value, float) and value != value):
         return None
-    whole_aed = value * UNIT_MULTIPLIER.get(source_unit_scale, 1)
+    whole_aed = value * UNIT_MULTIPLIER.get(source_unit_scale, 1) * annualize_factor
     return round(whole_aed / divisor, 3)
+
+
+def _annualize_factor(period_in_months: float | None) -> float:
+    """Income-statement figures for a period that isn't 12 months (a stub
+    first year, a short interim) get scaled to a 12-month-equivalent basis
+    before being written — confirmed against a hand-built reference
+    workbook, where the analyst wrote the ALREADY-annualized P&L figures
+    directly into the primary data cells (not a separate ratio column) and
+    flagged this via the Nature of Financials label. Balance-sheet figures
+    are a point-in-time stock, not a flow, so they are never annualized."""
+    if not period_in_months or period_in_months == 12:
+        return 1.0
+    return 12.0 / period_in_months
 
 
 def fill_workbook(
@@ -98,7 +116,12 @@ def fill_workbook(
             year_auditor = auditor_name_and_grade
         ws[f"{asset_col}3"] = year_auditor or ""
         ws[f"{asset_col}5"] = datetime.strptime(year.fye_date, "%Y-%m-%d")
-        ws[f"{asset_col}6"] = year.nature_of_financials
+
+        factor = _annualize_factor(year.period_in_months)
+        nature_label = year.nature_of_financials
+        if factor != 1.0:
+            nature_label = f"{nature_label}\n(P&L annualised x12/{int(year.period_in_months)})"
+        ws[f"{asset_col}6"] = nature_label
         ws[f"{asset_col}7"] = year.period_in_months
         if summary_ws is not None:
             summary_ws[f"{_SUMMARY_AUDITOR_COLS[idx]}4"] = year_auditor or ""
@@ -114,7 +137,7 @@ def fill_workbook(
                 ws[f"{liab_col}{row}"] = v
 
         for row, (field_name, _label, _hint) in INCOME_STATEMENT_ROWS.items():
-            v = _to_output_units(year.values.get(field_name), year.source_unit_scale, divisor)
+            v = _to_output_units(year.values.get(field_name), year.source_unit_scale, divisor, factor)
             if v is not None:
                 ws[f"{asset_col}{row}"] = v
 

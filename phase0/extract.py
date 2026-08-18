@@ -215,18 +215,25 @@ def _call_and_parse_with_retry(
         if still_unknown:
             print(f"  !! field-name repair retry did not fully resolve: {sorted(still_unknown)}")
 
-    contradiction_note = _flag_value_contradiction_note(parsed)
-    if contradiction_note:
-        print("  ! flag note(s) describe a value that was left null; requesting a targeted fix")
+    # Looped rather than a single attempt: fixing one contradiction can
+    # surface (or leave behind) another — e.g. the retry that fills in a
+    # missing value elsewhere doesn't re-verify the field it just touched
+    # matches its own note's stated total. Capped at a few passes since each
+    # is a full model call.
+    for attempt in range(3):
+        contradiction_note = _flag_value_contradiction_note(parsed)
+        if not contradiction_note:
+            break
+        print(f"  ! flag note(s) contradict their own value (pass {attempt + 1}); requesting a targeted fix")
         raw_retry = call_model_on_text(document_text, _PROMPT, model=model, repair_note=contradiction_note)
         try:
             parsed = json.loads(extract_json_blob(raw_retry))
         except (ValueError, json.JSONDecodeError) as e:
             raw_retry2 = call_model_on_text(document_text, _PROMPT, model=model, repair_note=str(e))
             parsed = json.loads(extract_json_blob(raw_retry2))
-        still_contradicts = _flag_value_contradiction_note(parsed)
-        if still_contradicts:
-            print("  !! contradiction repair retry did not fully resolve; keeping the retry's output anyway")
+    else:
+        if _flag_value_contradiction_note(parsed):
+            print("  !! contradiction repair did not fully resolve after 3 passes; keeping the last output anyway")
 
     repair_note = _reconciliation_repair_note(parsed)
     if repair_note:
