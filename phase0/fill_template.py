@@ -15,10 +15,13 @@ from .fields import (
 )
 from .merge import MergedYear, assign_year_columns
 
-_HEADER_ROWS = (5, 6, 7)
+_HEADER_ROWS = (3, 5, 6, 7)
 _ALL_DATA_ROWS = (
     list(ASSET_ROWS.keys()) + list(LIABILITY_EQUITY_ROWS.keys()) + list(INCOME_STATEMENT_ROWS.keys())
 )
+# Summary sheet's own column layout (C,D,E,F) lines up 1:1, in order, with
+# the Spreads sheet's asset columns (C,E,G,I) from COLUMN_PAIRS.
+_SUMMARY_AUDITOR_COLS = ("C", "D", "E", "F")
 
 
 def _detect_thousands_divisor(ws) -> int:
@@ -49,12 +52,18 @@ def fill_workbook(
     output_path: str,
 ) -> list[str]:
     """Returns any column-assignment warnings (e.g. an audited year or an
-    extra interim period that didn't fit in the template's 4 slots)."""
+    extra interim period that didn't fit in the template's 4 slots).
+
+    auditor_name_and_grade is a FALLBACK, used only for a year that doesn't
+    carry its own auditor (e.g. the analyst typed one in manually before an
+    extraction ran) — each MergedYear's own auditor_name_and_grade (which
+    can differ year to year if the borrower changed audit firms) takes
+    priority and is written per-column, not just once globally."""
     wb = openpyxl.load_workbook(template_path)
     ws = wb["Spreads"]
+    summary_ws = wb["Summary"] if "Summary" in wb.sheetnames else None
 
     ws["C2"] = company_name
-    ws["C3"] = auditor_name_and_grade or ""
 
     divisor = _detect_thousands_divisor(ws)
 
@@ -75,13 +84,24 @@ def fill_workbook(
                 ws[f"{asset_col}{row}"] = None
             if row in LIABILITY_EQUITY_ROWS:
                 ws[f"{liab_col}{row}"] = None
+        if summary_ws is not None:
+            summary_ws[f"{_SUMMARY_AUDITOR_COLS[idx]}4"] = None
 
         if year is None:
             continue
 
+        # The manual fallback is only a stand-in for a missed extraction on
+        # an AUDITED year — an In-House year genuinely has no auditor, and
+        # must not silently inherit a different year's audit firm name.
+        year_auditor = year.auditor_name_and_grade
+        if not year_auditor and year.nature_of_financials == "Audited":
+            year_auditor = auditor_name_and_grade
+        ws[f"{asset_col}3"] = year_auditor or ""
         ws[f"{asset_col}5"] = datetime.strptime(year.fye_date, "%Y-%m-%d")
         ws[f"{asset_col}6"] = year.nature_of_financials
         ws[f"{asset_col}7"] = year.period_in_months
+        if summary_ws is not None:
+            summary_ws[f"{_SUMMARY_AUDITOR_COLS[idx]}4"] = year_auditor or ""
 
         for row, (field_name, _label) in ASSET_ROWS.items():
             v = _to_output_units(year.values.get(field_name), year.source_unit_scale, divisor)

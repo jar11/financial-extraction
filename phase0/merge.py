@@ -49,6 +49,11 @@ class MergedYear:
     reported_subtotals: dict[str, float | None] = field(default_factory=dict)
     cross_check_conflicts: list[CrossCheckConflict] = field(default_factory=list)
     restatements: list[Restatement] = field(default_factory=list)
+    # Per-year, not per-document: different fiscal years can come from
+    # different source PDFs audited by different firms (e.g. an auditor
+    # change), so this is the auditor of whichever document this specific
+    # year's data was chosen from — not necessarily the same across years.
+    auditor_name_and_grade: str | None = None
 
 
 def _normalized_value(year: YearExtraction, field_name: str) -> float | None:
@@ -74,6 +79,7 @@ def merge_documents(
     Returns (merged years sorted ascending by fye_date, warning notes)."""
     warnings: list[str] = []
     doc_report_date = {source_file: _doc_report_date(doc) for source_file, doc in doc_results}
+    doc_auditor = {source_file: doc.auditor_name_and_grade for source_file, doc in doc_results}
 
     # (source_file, YearExtraction) flattened
     entries: list[tuple[str, YearExtraction]] = []
@@ -188,6 +194,7 @@ def merge_documents(
                 },
                 cross_check_conflicts=conflicts,
                 restatements=restatements,
+                auditor_name_and_grade=doc_auditor.get(chosen_source),
             )
         )
 

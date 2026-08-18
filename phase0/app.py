@@ -28,6 +28,7 @@ from dotenv import load_dotenv
 # root on sys.path and import phase0 absolutely instead.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from phase0.email_sender import EmailNotConfigured, send_workbook_email
 from phase0.extract import extract_document
 from phase0.fields import ASSET_ROWS, INCOME_STATEMENT_ROWS, LIABILITY_EQUITY_ROWS
 from phase0.fill_template import fill_workbook
@@ -65,6 +66,7 @@ def _init_state() -> None:
         "auditor_name": "",
         "edited_values": {},  # {fye_date: {field_name: value}}
         "template_path": DEFAULT_TEMPLATE_PATH,
+        "generated_workbook_path": None,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -74,7 +76,10 @@ def _init_state() -> None:
 def _reset_job() -> None:
     if st.session_state.get("job_dir") and os.path.isdir(st.session_state["job_dir"]):
         shutil.rmtree(st.session_state["job_dir"], ignore_errors=True)
-    for k in ("job_id", "job_dir", "doc_results", "merged_years", "company_name", "auditor_name", "edited_values"):
+    for k in (
+        "job_id", "job_dir", "doc_results", "merged_years", "company_name",
+        "auditor_name", "edited_values", "generated_workbook_path",
+    ):
         st.session_state.pop(k, None)
     _init_state()
 
@@ -289,14 +294,38 @@ def main() -> None:
         )
         for w in fill_warnings:
             st.warning(w)
+        st.session_state["generated_workbook_path"] = output_path
+        st.success("Workbook generated.")
+
+    output_path = st.session_state.get("generated_workbook_path")
+    if output_path and os.path.exists(output_path):
+        file_name = f"{st.session_state['company_name'].replace(' ', '_')}_analysis.xlsx"
         with open(output_path, "rb") as f:
             st.download_button(
                 "Download filled .xlsx",
                 data=f.read(),
-                file_name=f"{st.session_state['company_name'].replace(' ', '_')}_analysis.xlsx",
+                file_name=file_name,
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
-        st.success("Workbook generated.")
+
+        st.header("5. Email the report")
+        recipient_email = st.text_input("Recipient email address", key="recipient_email")
+        if st.button("Send by email"):
+            if not recipient_email or "@" not in recipient_email:
+                st.error("Enter a valid recipient email address first.")
+            else:
+                try:
+                    with st.spinner(f"Sending to {recipient_email}..."):
+                        send_workbook_email(
+                            recipient_email,
+                            output_path,
+                            st.session_state["company_name"],
+                        )
+                    st.success(f"Report emailed to {recipient_email}.")
+                except EmailNotConfigured as e:
+                    st.error(str(e))
+                except Exception as e:
+                    st.error(f"Failed to send email: {e}")
 
 
 if __name__ == "__main__":

@@ -262,6 +262,18 @@ doesn't itself present on the face of the statement:
     Equity on the face of the statement (not as a liability) — this is common for a
     subordinated, interest-free shareholder loan. Use this field for it even though the
     label doesn't say "partner."
+  - "due_from_related_parties_current" / "due_from_related_parties_noncurrent" (asset
+    side) must be the SUM of every related-party receivable disclosed for that
+    current/non-current section — a shareholder or director is a related party, so a
+    line labeled "Due from Shareholder", "Due from Director", or "Due from a related
+    party" adds INTO the same due_from_related_parties_current/noncurrent total as any
+    line more generically labeled "Due from Related Parties", even when the source shows
+    them as two separately-named face lines. Do not report only one of them and drop the
+    other — sum every related-party-receivable line in that section together. (This is
+    the asset-side mirror of "loans_from_related_party" vs "due_to_related_parties_current"
+    on the liability side above — both a generic "related party" line and a
+    specifically-named shareholder/director line belong to the same related-party
+    bucket, they are not different categories.)
 
 TRADE RECEIVABLES: when the face of the Statement of Financial Position shows ONE
 combined line (typically "Trade and other receivables" or "Trade and other receivables,
@@ -314,8 +326,18 @@ DETERMINING nature_of_financials:
     auditor's report, or explicitly labeled "in-house" / "management accounts").
 
 DETERMINING period_in_months:
-  Read the reporting period stated in the document (e.g. "for the year ended 31
-  December 2024" = 12; "for the period from 1 January 2026 to 31 May 2026" = 5).
+  Read the ACTUAL reporting period stated in the document — do not default to 12 out of
+  habit. Compute it from the stated start/end dates whenever the period isn't a standard
+  calendar/fiscal year: e.g. "for the year ended 31 December 2024" = 12; "for the period
+  from 1 January 2026 to 31 May 2026" = 5; "for the period from 1 September 2022 to 31
+  December 2023" = 16 (a first-year extended reporting period is just as common as a
+  short interim one — check the actual dates both ways, don't assume short-only).
+  Report every P&L figure (net_revenue, cost_of_sales, EBITDA components, etc.) as the
+  face value ACTUALLY PRINTED for that period — do NOT annualize, pro-rate, or otherwise
+  adjust any number yourself just because the period isn't 12 months. Annualization (e.g.
+  for growth-rate or leverage ratios) is done deterministically downstream from
+  period_in_months and the raw reported figures — your only job is to report the period
+  length correctly and the figures exactly as printed.
 
 HANDLING GROUPED / NETTED ITEMS:
   If the source nets amounts due from and due to related parties into a single line
