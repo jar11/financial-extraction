@@ -280,11 +280,20 @@ def extract_document(
     base = os.path.splitext(os.path.basename(pdf_path))[0]
     cache_path = os.path.join(raw_output_dir or "", f"{base}.raw.json")
 
+    raw_json = None
     if use_cache and raw_output_dir and os.path.exists(cache_path):
-        print(f"  (using cached extraction: {cache_path})")
-        with open(cache_path) as f:
-            raw_json = json.load(f)
-    else:
+        try:
+            with open(cache_path) as f:
+                raw_json = json.load(f)
+            print(f"  (using cached extraction: {cache_path})")
+        except (ValueError, json.JSONDecodeError) as e:
+            # A cache file can end up truncated/corrupt if a prior run was
+            # interrupted mid-write (e.g. a Streamlit script rerun cancelling
+            # an in-flight extraction) — treat it as a cache miss and
+            # re-extract rather than crashing on every future run.
+            print(f"  ! cached extraction at {cache_path} is corrupt ({e}); re-extracting")
+
+    if raw_json is None:
         document_text = extract_pdf_text(pdf_path)
         raw_json = _call_and_parse_with_retry(
             document_text, model, attempt_reconciliation_repair=attempt_reconciliation_repair
@@ -292,8 +301,14 @@ def extract_document(
 
         if raw_output_dir:
             os.makedirs(raw_output_dir, exist_ok=True)
-            with open(cache_path, "w") as f:
+            # Write to a temp file and rename into place (atomic on the same
+            # filesystem) so an interrupted write can never leave a
+            # truncated, unparseable file at cache_path for a later run to
+            # trip over.
+            tmp_path = cache_path + ".tmp"
+            with open(tmp_path, "w") as f:
                 json.dump(raw_json, f, indent=2)
+            os.replace(tmp_path, cache_path)
             with open(os.path.join(raw_output_dir, f"{base}.extracted_text.txt"), "w") as f:
                 f.write(document_text)
 
