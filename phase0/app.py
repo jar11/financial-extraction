@@ -115,11 +115,11 @@ def _run_extraction(pdf_files, model: str) -> None:
         status.update(label="Extraction complete", state="complete")
 
     merged_years, warnings = merge_documents(doc_results)
-    if len(merged_years) > 4:
-        st.warning(
-            f"{len(merged_years)} distinct FYE years found but the template only has 4 "
-            f"columns — the oldest {len(merged_years) - 4} were dropped."
-        )
+    st.info(
+        f"{len(merged_years)} distinct FYE year(s) found: "
+        f"{[y.fye_date for y in merged_years]}. All are shown below for review; which ones "
+        f"land in the workbook (up to 3 audited + 1 interim) is decided when you generate it."
+    )
     for w in warnings:
         st.info(w)
 
@@ -280,13 +280,15 @@ def main() -> None:
             year.values = dict(st.session_state["edited_values"][year.fye_date])
 
         output_path = os.path.join(_job_dir(), "analysis.xlsx")
-        fill_workbook(
+        fill_warnings = fill_workbook(
             st.session_state["template_path"],
             years,
             st.session_state["company_name"],
             st.session_state["auditor_name"],
             output_path,
         )
+        for w in fill_warnings:
+            st.warning(w)
         with open(output_path, "rb") as f:
             st.download_button(
                 "Download filled .xlsx",

@@ -126,14 +126,19 @@ def compute_income_statement(
     fye_date: str = "",
 ) -> IncomeStatementResult:
     """Replicates the Spreads template's exact P&L formula chain (rows
-    40-60) from the raw extracted fields — catches errors like Finance
+    41-62) from the raw extracted fields — catches errors like Finance
     Costs being folded into other_operating_income_expense instead of
     interest_expenses, or depreciation embedded in G&A never being broken
     out, neither of which the Balance Sheet identity check can see."""
     g = lambda f: values.get(f) or 0.0  # noqa: E731 — null-safe like _sum_fields
 
     gross_profit = g("net_revenue") - g("cost_of_sales") - g("depreciation_in_cogs")
-    operating_profit = gross_profit - g("other_operating_income_expense") - g("ga_and_selling_expenses")
+    operating_profit = (
+        gross_profit
+        - g("other_operating_income_expense")
+        - g("impairment_loss_on_trade_receivable")
+        - g("ga_and_selling_expenses")
+    )
     net_profit_before_rp = operating_profit - g("management_remuneration") - g("interest_expenses")
     net_profit_before_exceptional = (
         net_profit_before_rp

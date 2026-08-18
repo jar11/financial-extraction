@@ -153,7 +153,9 @@ def main() -> None:
     print(f"\nWrote merged JSON: {merged_json_path}")
 
     output_xlsx = os.path.join(args.output_dir, f"{borrower_name}_analysis.xlsx")
-    fill_workbook(args.template, merged_years, company_name, auditor, output_xlsx)
+    fill_warnings = fill_workbook(args.template, merged_years, company_name, auditor, output_xlsx)
+    for w in fill_warnings:
+        print(f"  ! {w}")
     print(f"Wrote filled workbook: {output_xlsx}")
 
 

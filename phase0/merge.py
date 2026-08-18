@@ -193,11 +193,40 @@ def merge_documents(
 
     merged.sort(key=lambda m: m.fye_date)
 
-    if len(merged) > 4:
-        warnings.append(
-            f"{len(merged)} distinct FYE years found but the template only has 4 "
-            f"columns; dropping the {len(merged) - 4} oldest."
-        )
-        merged = merged[-4:]
-
     return merged, warnings
+
+
+def assign_year_columns(merged: list[MergedYear]) -> tuple[list[MergedYear | None], list[str]]:
+    """Maps merged years onto the template's 4 column slots: up to 3 trailing
+    AUDITED years, right-aligned into slots 0-2 (so 2 audited years land in
+    slots 1-2, leaving slot 0 blank — NOT slots 0-1) — slot 3 is always
+    reserved for the single most recent non-audited (In-House/interim)
+    period. Confirmed against a real analyst-built reference workbook: a
+    borrower with 2 audited years + 1 in-house interim used columns E,G,I
+    and left C blank, rather than packing chronologically into C,E,G."""
+    warnings: list[str] = []
+    audited = sorted((y for y in merged if y.nature_of_financials == "Audited"), key=lambda y: y.fye_date)
+    interim = sorted((y for y in merged if y.nature_of_financials != "Audited"), key=lambda y: y.fye_date)
+
+    if len(audited) > 3:
+        warnings.append(
+            f"{len(audited)} audited years found but only 3 audited column slots "
+            f"(C/E/G) exist; dropping the {len(audited) - 3} oldest."
+        )
+        audited = audited[-3:]
+    if len(interim) > 1:
+        warnings.append(
+            f"{len(interim)} non-audited (In-House) periods found but only 1 interim "
+            f"column slot (I) exists; keeping the most recent "
+            f"({interim[-1].fye_date}), dropping {[y.fye_date for y in interim[:-1]]}."
+        )
+        interim = interim[-1:]
+
+    slots: list[MergedYear | None] = [None, None, None, None]
+    start = 3 - len(audited)
+    for i, y in enumerate(audited):
+        slots[start + i] = y
+    if interim:
+        slots[3] = interim[0]
+
+    return slots, warnings

@@ -93,7 +93,16 @@ null) and add an entry to "flags" with type "MISSING" naming the field.
 Preserve numbers exactly as printed, but ALWAYS report income-statement figures as
 POSITIVE magnitudes (never keep the parentheses-negative form used in the source P&L) —
 see the per-field sign guidance below. Balance-sheet asset/liability/equity values are
-always positive magnitudes as printed.
+positive magnitudes as printed, with one deliberate exception: "retained_earnings" and
+the four "due_from_related_parties_*"/"due_to_related_parties_*" fields must keep their
+PRINTED sign, including negative, because the template SUMs these directly and a forced-
+positive value would break that arithmetic. Concretely: if the source shows "Retained
+earnings (44,690,000)" in parentheses (an accumulated deficit), report -44690000, not
+44690000 — Total Net Worth is a plain sum and needs the loss to subtract. Likewise if
+"Due from related parties" is printed as a negative (net) figure because the balance has
+flipped to a net amount owed TO related parties rather than from them, report that
+negative figure directly in the due_from_related_parties_* field rather than moving it
+to the liability side or forcing it positive.
 
 Do NOT convert currency or unit scale yourself. Report source_currency and
 source_unit_scale exactly as stated in the document header (e.g. currency "AED",
@@ -116,6 +125,19 @@ you can read its value from that same place and must put it in "values". A null 
 with a flag admitting the item exists is worse than either fully extracting it or fully
 flagging it MISSING — it is a contradiction and will be treated as a pipeline failure.
 
+MANDATORY FINAL SELF-CHECK — VALUE MUST MATCH YOUR OWN NOTE, DIGIT FOR DIGIT: whenever a
+flag note states an arithmetic total (e.g. "X less Y and Z, totaling N"), the number N
+you wrote in that note and the number you put in "values" for that same field MUST be
+identical. This is the single most common mistake: computing the right total in the note
+text, then transcribing a different number into "values" (a slipped digit, a stale draft
+value, or a different partial sum). Before finalizing your output, go back through every
+flag that states a computed total and re-read the corresponding "values" entry —
+recompute the note's stated arithmetic yourself one more time and confirm the "values"
+number matches it exactly. A flag note and its value disagreeing is graded as a hard
+error, exactly as bad as an unbalanced balance sheet — it is not a minor rounding issue,
+it means the number an analyst will actually use is wrong even though your reasoning was
+right.
+
 CATCH-ALL FIELDS — use these decisively rather than attempting a finer split the source
 doesn't itself present on the face of the statement:
   - "other_non_current_assets" catches EVERY non-current asset that is not PP&E,
@@ -125,66 +147,134 @@ doesn't itself present on the face of the statement:
     Property AED 12,500,000 + Deposits and other asset AED 266,067 = AED 12,766,067),
     and list what you summed in an "OTHER" flag. Do not leave this null just because no
     single item matches "other" by name — non-current assets don't disappear.
-  - "prepayments" is the catch-all for prepaid expenses, advances to suppliers, other
-    current assets, bank margin/security deposits, and deferred interest (current
-    portion) WHENEVER the source shows them as ONE combined face-of-statement line
-    (commonly labeled "Prepayment and other current asset(s)", "Advances and other
-    current assets", or "Other receivables and prepayments") — put the WHOLE combined
-    figure here as a single number, EVEN IF a note happens to name one component of it
-    (e.g. an "Advances to suppliers" sub-line inside that note). DO NOT partially
-    extract: pulling just the named sub-component into "advances_paid_to_suppliers" and
-    leaving the rest of that same combined face line unaccounted for is a WORSE error
-    than not splitting at all — it silently drops money and is exactly the kind of gap
-    the reconciliation check exists to catch. If you cannot commit to capturing every
-    single component of the note's breakdown correctly, do not split it — use the one
-    combined face figure under "prepayments" and skip advances_paid_to_suppliers/
-    bank_margin_deposits/other_current_assets entirely for that year. Only use those
-    separate fields when the face of the statement itself shows them as genuinely
-    SEPARATE line items (not merely broken out inside a note). If several documents you
-    are reading present this differently across years (one calls it "Prepayment and
-    other current asset", another "Advances and other current assets"
-    after a reclassification), still use "prepayments" as the single home for it either
-    way — do not read a change in the label as a change in which field it belongs to.
+  - "prepayments" and "other_current_assets" are catch-alls for the remaining pieces of a
+    combined face-of-statement receivables/current-asset line (commonly labeled "Trade
+    and other receivables", "Prepayment and other current asset(s)", "Advances and other
+    current assets", etc.) whenever its note breaks it into several named components.
+    PREFER A FULL, PRECISE SPLIT when the note clearly itemizes each component: assign
+    every component to whichever canonical field is the closest match
+    (trade_debtors / advances_paid_to_suppliers / bank_margin_deposits / prepayments —
+    the specific prepaid-expenses component / other_current_assets — genuine leftovers
+    like refundable deposits, VAT receivable, other receivables, summed together), then
+    CHECK that your split components sum back to the face total exactly — if they don't,
+    you've mis-assigned or dropped something. Worked example: face "Trade and other
+    receivables" 11,487,915 with note components Trade receivables (net of ECL) 3,154,938
+    + Prepaid expenses 4,051,339 + Refundable deposits 2,262,140 + Advance to suppliers
+    43,531 + VAT receivable 1,346,548 + Other receivables 629,419 (sum = 11,487,915 ✓) ->
+    trade_debtors=3154938, prepayments=4051339, advances_paid_to_suppliers=43531,
+    other_current_assets=2262140+1346548+629419=4238107. NOTE: VAT receivable and Other
+    receivables have NO field of their own that specifically matches their name — that is
+    exactly why they get summed INTO other_current_assets rather than dropped. "Not
+    explicitly listed in the canonical fields" is never a valid reason to exclude a
+    disclosed component from the split; other_current_assets's entire purpose is to be
+    the home for components that don't have a more specific field. Every component named
+    in the note must land somewhere in the sum — dropping any one of them (even a small
+    one) will make the split fail to reconcile against the face total, which is treated
+    as a pipeline failure just like an unbalanced balance sheet. ONLY fall back to putting the
+    WHOLE combined figure into "prepayments" alone when the note does NOT cleanly
+    itemize every component (so a confident full split isn't possible) — an incomplete
+    partial split (extracting just one named sub-component and leaving the remainder
+    unaccounted for) is a WORSE error than not splitting at all, since it silently drops
+    money; in that situation, use the single combined face figure and skip the other
+    fields entirely for that year rather than guess a partial split. If several documents
+    you are reading present this differently across years (one calls it "Prepayment and
+    other current asset", another "Advances and other current assets" after a
+    reclassification), still use "prepayments" as the fallback home for it either way —
+    do not read a change in the label as a change in which field it belongs to.
   - "inventories" includes Goods In Transit whenever the source shows Inventories and
     Goods In Transit as two separate current-asset face lines — sum them.
-  - On the LIABILITY side, "trade_payables" is the catch-all for the combined face-of-
-    statement line when the source shows one bundled figure such as "Trade and other
-    payables" (which may include accrued expenses, other payables, provisions) rather
-    than breaking trade payables out separately — use it for the whole bundled figure
-    and add an "OTHER" flag listing the components (e.g. from a note) if you can see
-    them, but do not drop any of it. It is ALSO the catch-all for any OTHER current
-    liability that is a genuinely SEPARATE face-of-statement line but has no canonical
-    field of its own — e.g. "Provisions & accrued expenses" or "Other payables" shown as
-    their own line distinct from "Trade payables": ADD that separate line's value into
-    "trade_payables" (sum it in) and add an "OTHER" flag naming what you added and why.
-    There is no dedicated "other current liabilities" field in this schema — every
-    unmatched current liability belongs here, combined, never dropped.
-  - "short_term_portion_of_long_term_debt": use it for ANY term loan / business loan /
-    vehicle loan / installment loan shown
-    under CURRENT liabilities on the face of the statement — this applies even when
-    the source shows the ENTIRE loan as current with no separate noncurrent portion at
-    all (e.g. a short interim-period balance sheet that presents all borrowings as
-    current). Do NOT reclassify a loan shown under Current liabilities as
-    "long_term_debt" just because it is conceptually a multi-year loan — "long_term_debt"
-    is strictly for the amount the source itself places under NON-current liabilities;
-    what matters is which section of the face of the statement the number sits in, not
-    the loan's original tenor.
+  - "capital_work_in_progress" is ONLY for when Capital Work in Progress is its OWN
+    SEPARATE line on the face of the Statement of Financial Position, distinct from
+    "Property and equipment"/"Property, plant & equipment". A PP&E movement note commonly
+    breaks the net book value into asset-category columns (Leasehold improvements,
+    Furniture, Equipment, Motor vehicles, Capital WIP, ...) that SUM to the single face
+    "Property and equipment" figure — when Capital WIP appears only as one such column
+    inside that note (i.e. it is already included in the face PPE total you put in "ppe"),
+    do NOT also put its value in "capital_work_in_progress" — that double-counts it and
+    will unbalance the balance sheet by exactly that amount. Only use
+    "capital_work_in_progress" when CWIP is presented as an independent face-of-statement
+    line that is NOT already summed into the face PPE figure.
+  - "bank_margin_deposits" catches ANY standalone face-of-statement current-asset line
+    for a term deposit, margin deposit, or fixed deposit that is presented as its OWN
+    separate line — distinct from "Cash and cash equivalents" and distinct from the
+    "Trade and other receivables" note discussed above. Watch for labels like "Other term
+    deposits", "Margin deposits", "Fixed deposits", or "Term deposits under lien" sitting
+    directly on the face of the Statement of Financial Position, often with their own
+    note number different from both the cash note and the receivables note — these are
+    easy to miss because they don't sit next to Cash or next to Receivables. Every
+    current-asset line on the face of the statement must map to a field or be flagged;
+    do not let a short, easy-to-miss line like this fall through silently.
+  - On the LIABILITY side, "accrued_expenses_and_other_payable" is a dedicated field for
+    accruals/provisions/other-payables when a note cleanly breaks a combined "Trade and
+    other payables" face line into two named components, e.g. "Trade payables" +
+    "Accrued expenses and other payable" — in that case, "trade_payables" gets ONLY the
+    "Trade payables" component, and "accrued_expenses_and_other_payable" gets the rest.
+    Worked example: face "Trade and other payables" 27,714,559 with note components
+    Trade payables 16,871,044 + Accrued expenses and other payable 10,843,515 (sum ✓) ->
+    trade_payables=16871044, accrued_expenses_and_other_payable=10843515. "trade_payables"
+    is ALSO the fallback catch-all for the WHOLE combined figure when no such clean note
+    split exists (e.g. an in-house/interim statement that just shows one "Trade and other
+    payables" line with no breakdown at all) — in that case put the entire figure in
+    trade_payables and leave accrued_expenses_and_other_payable null, do not guess a
+    split. It is ALSO the catch-all for any OTHER current liability that is a genuinely
+    SEPARATE face-of-statement line but has no canonical field of its own (e.g.
+    "Provisions" shown as its own line distinct from both "Trade payables" and "Accrued
+    expenses") — add that separate line's value into "trade_payables" and flag what was
+    added. There is no generic "other current liabilities" field beyond these two, so
+    every unmatched current liability belongs in one of them, combined, never dropped.
+  - "loans_from_related_party" vs "due_to_related_parties_current": a source may show
+    TWO distinct related-party liability lines that are easy to conflate. "loans_from_
+    related_party" is a funding-type balance — an explicit loan/borrowing FROM a related
+    party or affiliate (e.g. "Loans from a related party", "Loan from Affiliate Co"),
+    usually with its own note describing loan terms. "due_to_related_parties_current" is
+    a trading/operating-type payable — amounts due to a related party from ordinary
+    transactions, expense reimbursements, or a specific individual (e.g. "Due to a
+    related party" owed to a director/CEO, or amounts arising from intercompany trading).
+    If the source discloses BOTH as separate lines (e.g. "Loans from a related party" AND
+    a separately-named "Due to a related party" owed to a specific KMP/director), extract
+    them into their own respective fields — do not merge them into one.
+  - "short_term_portion_of_long_term_debt" vs "short_term_bank_borrowings": both sit
+    under Current Liabilities, and it is easy to put a value in the wrong one of these
+    two. Use "short_term_portion_of_long_term_debt" for ANY term loan / business loan /
+    vehicle loan / installment loan / "borrowing from banks" that HAS (or, in the source
+    document, COULD have) a long-term counterpart — i.e. whenever the source or its note
+    also shows (or could show) a "long-term"/"non-current" portion of that SAME facility,
+    even if, for this particular year, the entire loan happens to be classified as
+    current with no noncurrent portion at all (e.g. a short interim-period balance sheet
+    that presents all borrowings as current, or a loan in its final year). Worked
+    example: a note titled "Borrowing from banks" splits into "Long-term portion" and
+    "Short-term portion" — the short-term portion goes to short_term_portion_of_long_term_
+    debt, NOT short_term_bank_borrowings, even if the face-of-statement line happens to
+    be labeled "Short-term borrowing from banks" (a plausible-looking name match that is
+    still the wrong field here). Reserve "short_term_bank_borrowings" ONLY for a facility
+    that is genuinely short-term-only with no long-term counterpart at all — e.g. a bank
+    overdraft, trust receipts, or a revolving/working-capital credit line that is never
+    classified as non-current. If in doubt because the source's naming is ambiguous,
+    check whether a "long-term" or "non-current" counterpart of the same facility name
+    exists anywhere in the document; if it does, the current-year figure belongs in
+    short_term_portion_of_long_term_debt. Do NOT reclassify a loan shown under Current
+    liabilities as "long_term_debt" just because it is conceptually a multi-year loan —
+    "long_term_debt" is strictly for the amount the source itself places under NON-
+    current liabilities; what matters is which section of the face of the statement the
+    number sits in, not the loan's original tenor.
   - "partners_current_account" also covers "Loans from shareholder" or "Shareholder's
     current account" whenever the source presents it as part of Total Shareholders'
     Equity on the face of the statement (not as a liability) — this is common for a
     subordinated, interest-free shareholder loan. Use this field for it even though the
     label doesn't say "partner."
 
-TRADE RECEIVABLES: "trade_debtors" must be the face-of-statement combined total for
-receivables — i.e. the SAME number that appears as "Trade and other receivables" (or
-similarly named) on the face of the Statement of Financial Position, which is typically
-net of any expected-credit-loss allowance and may already include staff loans/advances
-and other minor receivables bundled in per the notes. Do NOT report a note's gross
-"Trade receivables" sub-line (before the ECL allowance, before staff loans/other
-receivables are added back in) as if it were the face total — that under-reports the
-real receivables balance. Only use "advances_paid_to_suppliers" as a separate field when
-the face of the statement itself shows advances to suppliers as its own distinct line
-(not merely as a Note breakdown item inside a combined receivables figure).
+TRADE RECEIVABLES: when the face of the Statement of Financial Position shows ONE
+combined line (typically "Trade and other receivables" or "Trade and other receivables,
+net"), check its note first — see the "prepayments"/"other_current_assets" catch-all
+guidance above for the full worked example of splitting such a note into trade_debtors,
+advances_paid_to_suppliers, prepayments, and other_current_assets. "trade_debtors" is
+the NET trade receivables component specifically (after any ECL allowance is deducted,
+before the OTHER note components like prepayments/advances/deposits/VAT/staff-loans are
+added back in) — do not report the face's full combined "Trade and other receivables"
+total under trade_debtors alone when the note clearly itemizes it into multiple
+components each matching a specific canonical field; that both mis-states trade_debtors
+and silently drops the other components. Only fall back to the face's full combined
+total under trade_debtors when the note does NOT cleanly itemize separate components.
 
 USE THE EXACT CANONICAL FIELD-NAME STRINGS listed below as JSON keys — copy them
 character-for-character, do not abbreviate, rename, pluralize, or invent variants (e.g.
