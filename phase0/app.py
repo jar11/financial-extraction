@@ -64,9 +64,12 @@ def _init_state() -> None:
         "merged_years": None,  # list[MergedYear]
         "company_name": "",
         "auditor_name": "",
+        "recipient_email": "",
         "edited_values": {},  # {fye_date: {field_name: value}}
         "template_path": DEFAULT_TEMPLATE_PATH,
         "generated_workbook_path": None,
+        "generated_fingerprint": None,
+        "emailed_to": None,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -78,7 +81,8 @@ def _reset_job() -> None:
         shutil.rmtree(st.session_state["job_dir"], ignore_errors=True)
     for k in (
         "job_id", "job_dir", "doc_results", "merged_years", "company_name",
-        "auditor_name", "edited_values", "generated_workbook_path",
+        "auditor_name", "recipient_email", "edited_values", "generated_workbook_path",
+        "generated_fingerprint", "emailed_to",
     ):
         st.session_state.pop(k, None)
     _init_state()
@@ -248,14 +252,26 @@ def main() -> None:
             st.rerun()
 
     st.header("1. Upload")
-    pdf_files = st.file_uploader(
-        "Borrower financial statements (PDF) — one or more",
-        type="pdf",
-        accept_multiple_files=True,
-    )
+    c1, c2 = st.columns([2, 1])
+    with c1:
+        pdf_files = st.file_uploader(
+            "Borrower financial statements (PDF) — one or more",
+            type="pdf",
+            accept_multiple_files=True,
+        )
+    with c2:
+        st.session_state["recipient_email"] = st.text_input(
+            "Recipient email (optional)",
+            st.session_state["recipient_email"],
+            help="If provided, the finished workbook is emailed here automatically once you generate it in step 4. Leave blank to just generate the file.",
+        )
     st.caption(f"Spreads template: `{os.path.basename(st.session_state['template_path'])}` (fixed, bundled with the app)")
 
-    run_disabled = not pdf_files
+    recipient_email = st.session_state["recipient_email"]
+    email_valid = not recipient_email or "@" in recipient_email
+    run_disabled = not pdf_files or not email_valid
+    if recipient_email and not email_valid:
+        st.caption("Enter a valid recipient email, or leave it blank.")
     if st.button("Run extraction", disabled=run_disabled, type="primary"):
         _run_extraction(pdf_files, DEFAULT_MODEL)
 
@@ -279,8 +295,22 @@ def main() -> None:
         with tab:
             _render_review_tab(year)
 
-    st.header("4. Generate workbook")
-    if st.button("Generate filled workbook", type="primary"):
+    st.header("4. Workbook")
+    recipient_email = st.session_state["recipient_email"]
+
+    # No button: the workbook regenerates automatically on every rerun the
+    # review data changes on (edit a cell, tweak company/auditor name). The
+    # fingerprint gates it so an unrelated rerun (e.g. switching tabs) doesn't
+    # needlessly rewrite the file or, more importantly, re-send the email.
+    fingerprint = repr((
+        st.session_state["company_name"],
+        st.session_state["auditor_name"],
+        tuple(sorted(
+            (y.fye_date, tuple(sorted(st.session_state["edited_values"][y.fye_date].items())))
+            for y in years
+        )),
+    ))
+    if fingerprint != st.session_state.get("generated_fingerprint"):
         for year in years:
             year.values = dict(st.session_state["edited_values"][year.fye_date])
 
@@ -295,7 +325,27 @@ def main() -> None:
         for w in fill_warnings:
             st.warning(w)
         st.session_state["generated_workbook_path"] = output_path
+        st.session_state["generated_fingerprint"] = fingerprint
+        st.session_state["emailed_to"] = None
+
+        if recipient_email:
+            try:
+                with st.spinner(f"Emailing to {recipient_email}..."):
+                    send_workbook_email(recipient_email, output_path, st.session_state["company_name"])
+                st.session_state["emailed_to"] = recipient_email
+            except EmailNotConfigured as e:
+                st.error(str(e))
+            except Exception as e:
+                st.error(f"Failed to send email: {e}")
+
+    if st.session_state.get("emailed_to"):
+        st.success(f"Workbook generated and emailed to {st.session_state['emailed_to']}.")
+    else:
         st.success("Workbook generated.")
+        if recipient_email:
+            st.caption("Email send is pending or failed — see above.")
+        else:
+            st.caption("No recipient email given — generated for download only.")
 
     output_path = st.session_state.get("generated_workbook_path")
     if output_path and os.path.exists(output_path):
@@ -307,25 +357,8 @@ def main() -> None:
                 file_name=file_name,
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
-
-        st.header("5. Email the report")
-        recipient_email = st.text_input("Recipient email address", key="recipient_email")
-        if st.button("Send by email"):
-            if not recipient_email or "@" not in recipient_email:
-                st.error("Enter a valid recipient email address first.")
-            else:
-                try:
-                    with st.spinner(f"Sending to {recipient_email}..."):
-                        send_workbook_email(
-                            recipient_email,
-                            output_path,
-                            st.session_state["company_name"],
-                        )
-                    st.success(f"Report emailed to {recipient_email}.")
-                except EmailNotConfigured as e:
-                    st.error(str(e))
-                except Exception as e:
-                    st.error(f"Failed to send email: {e}")
+        if st.session_state.get("emailed_to"):
+            st.caption(f"Emailed to {st.session_state['emailed_to']}.")
 
 
 if __name__ == "__main__":
