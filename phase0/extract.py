@@ -181,11 +181,26 @@ def _call_and_parse_with_retry(
     wanting to experiment with a more surgical version (e.g. one repair
     call per discrepancy instead of one combined note)."""
     raw = call_model_on_text(document_text, _PROMPT, model=model)
-    try:
-        parsed = json.loads(extract_json_blob(raw))
-    except (ValueError, json.JSONDecodeError) as e:
-        raw_retry = call_model_on_text(document_text, _PROMPT, model=model, repair_note=str(e))
-        parsed = json.loads(extract_json_blob(raw_retry))
+    parsed: dict | None = None
+    last_error: Exception | None = None
+    last_raw = raw
+    # A transient, occasionally-blank or non-JSON response from the model
+    # (no repair note involved yet) is distinct from a genuinely malformed
+    # one — retrying the SAME prompt fresh, not just asking it to "fix" an
+    # error, has a real chance of getting a normal response on the next
+    # attempt. Looped for the same reason as the contradiction-repair below:
+    # a single retry isn't always enough.
+    for attempt in range(3):
+        try:
+            parsed = json.loads(extract_json_blob(last_raw))
+            break
+        except (ValueError, json.JSONDecodeError) as e:
+            last_error = e
+            print(f"  ! JSON parse failed (attempt {attempt + 1}/3): {e}")
+            last_raw = call_model_on_text(document_text, _PROMPT, model=model, repair_note=str(e))
+    if parsed is None:
+        print(f"  !! all JSON-parse attempts failed; last raw output was:\n{last_raw[:2000]}")
+        raise ValueError(f"No JSON object found in model output after 3 attempts: {last_error}")
 
     unknown = find_unknown_value_fields(parsed)
     if unknown:
