@@ -34,7 +34,8 @@ from phase0.fields import ASSET_ROWS, INCOME_STATEMENT_ROWS, LIABILITY_EQUITY_RO
 from phase0.fill_template import fill_workbook
 from phase0.identity_check import compute_identity, compute_income_statement
 from phase0.llm_client import DEFAULT_MODEL
-from phase0.merge import merge_documents
+from phase0.merge import assign_year_columns, merge_documents
+from phase0.report import QC_ERROR_PREFIX, build_qc_report, format_email_summary
 
 load_dotenv()
 
@@ -70,6 +71,7 @@ def _init_state() -> None:
         "generated_workbook_path": None,
         "generated_fingerprint": None,
         "emailed_to": None,
+        "qc_status": None,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -323,7 +325,13 @@ def main() -> None:
             output_path,
         )
         for w in fill_warnings:
-            st.warning(w)
+            if not w.startswith(QC_ERROR_PREFIX):
+                st.warning(w)
+
+        slots, _ = assign_year_columns(years)
+        qc_report = build_qc_report(slots)
+        st.session_state["qc_status"] = qc_report.status
+        summary_text = format_email_summary(st.session_state["company_name"], qc_report)
         st.session_state["generated_workbook_path"] = output_path
         st.session_state["generated_fingerprint"] = fingerprint
         st.session_state["emailed_to"] = None
@@ -331,12 +339,28 @@ def main() -> None:
         if recipient_email:
             try:
                 with st.spinner(f"Emailing to {recipient_email}..."):
-                    send_workbook_email(recipient_email, output_path, st.session_state["company_name"])
+                    send_workbook_email(
+                        recipient_email,
+                        output_path,
+                        st.session_state["company_name"],
+                        summary_text=summary_text,
+                        qc_status=qc_report.status,
+                    )
                 st.session_state["emailed_to"] = recipient_email
             except EmailNotConfigured as e:
                 st.error(str(e))
             except Exception as e:
                 st.error(f"Failed to send email: {e}")
+
+    if st.session_state.get("qc_status") == "ERROR":
+        st.error(
+            "⚠️ QC STATUS: ERROR — MANUAL REVIEW REQUIRED. The Balance Sheet does not "
+            "balance for at least one reported year — see the flagged year(s) in Review "
+            "& Approve above, and the status banner in the generated workbook, before "
+            "relying on this output."
+        )
+    elif st.session_state.get("qc_status") == "PASSED":
+        st.success("✓ QC STATUS: PASSED — Balance Sheet balances for every reported year.")
 
     if st.session_state.get("emailed_to"):
         st.success(f"Workbook generated and emailed to {st.session_state['emailed_to']}.")
