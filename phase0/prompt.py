@@ -48,9 +48,59 @@ _SCHEMA_EXAMPLE = """{
 }"""
 
 
-_ASSET_FIELD_HINTS = {
-    "due_from_related_parties_noncurrent": "includes 'Due from Shareholder'/'Due from Director' — do NOT treat those as needing a different field or as a liability just because the word 'shareholder' appears",
-    "due_from_related_parties_current": "includes 'Due from Shareholder'/'Due from Director' — do NOT treat those as needing a different field or as a liability just because the word 'shareholder' appears",
+# Common printed-label synonyms per canonical field, gathered from real audited
+# statements across jurisdictions/industries, so the model recognizes a variant
+# label even when it differs from the exact template wording. Not exhaustive —
+# the catch-all field guidance in SYSTEM_PREAMBLE still applies to anything not
+# listed here. Where a field already needed a directional/critical instruction
+# (e.g. the due_from/due_to related-party pairs), that instruction is folded in
+# alongside its aliases rather than kept as a separate lookup.
+_FIELD_ALIASES = {
+    # Non-current assets
+    "ppe": "aka Fixed assets, Tangible assets, Land and buildings, Plant and machinery, Vehicles, Furniture and fixtures, Leasehold improvements",
+    "due_from_related_parties_noncurrent": "aka Long term loans to subsidiaries, Due from parent company, non-current amounts Due from Shareholder/Due from Director/associates — do NOT treat those as needing a different field or as a liability just because the word 'shareholder' appears",
+    "right_of_use_assets": "aka ROU assets, Leased assets",
+    "intangible_assets": "aka Goodwill, Patents, Trademarks, Software, Franchise rights, Intellectual property",
+    "capital_work_in_progress": "aka CWIP, Assets under construction",
+    "other_non_current_assets": "aka Deferred tax assets, Long term security deposits, Long term investments, Investment properties, Retention receivables (non-current)",
+    # Current assets
+    "cash_and_bank": "aka Cash and cash equivalents, Cash at bank, Petty cash, Cash balances — exclude restricted/margin deposits, see bank_margin_deposits",
+    "advances_paid_to_suppliers": "aka Advances to vendors, Prepayments to suppliers, Advance for purchases, Supplier advances",
+    "trade_debtors": "aka Trade receivables, Accounts receivable, Receivables from customers, Client receivables — must be the NET figure after ECL/provision",
+    "due_from_related_parties_current": "aka Due from Shareholder, Due from Director, Due from sister concerns, Due from joint ventures, Receivables from associates, Intercompany receivables — do NOT treat those as needing a different field or as a liability just because the word 'shareholder' appears",
+    "inventories": "aka Stock in trade, Raw materials, Work in progress (WIP), Finished goods, Consumables, Goods in transit",
+    "bank_margin_deposits": "aka Fixed deposits (under lien), Margin held against LCs/LGs, Restricted cash, Margin accounts",
+    "prepayments": "aka Prepaid expenses, Prepaid rent, Prepaid insurance",
+    "other_current_assets": "aka Security deposits, Accrued income, Unbilled revenue, VAT receivable, Staff advances, Employee loans, PDC (post-dated cheques) in hand, Short-term investments — default bucket for unmatched current assets",
+    # Equity
+    "share_capital": "aka Paid-up capital, Issued capital, Owner's equity, Partners' capital",
+    "statutory_reserve": "aka Legal reserve",
+    "partners_current_account": "aka Director's current account, Shareholder's current account, Owner's drawings, Members' accounts",
+    "retained_earnings": "aka Accumulated profits, Accumulated losses, Unappropriated profit, Retained deficit",
+    "current_translation_reserve": "aka Foreign currency translation reserve",
+    "revaluation_reserve": "aka Fair value reserve, Property revaluation surplus",
+    # Non-current liabilities
+    "provision_for_gratuity": "aka End of service benefits (EOSB), Employees' end of service provision, Provision for staff benefits",
+    "lease_liabilities_noncurrent": "aka Non-current portion of lease obligations, Long-term lease liabilities",
+    "due_to_related_parties_noncurrent": "aka Long term loans from shareholders/directors/parent, Subordinated shareholder loans",
+    "long_term_debt": "aka Term loans, Bank loans (non-current), Mortgage loans, Vehicle loans (non-current)",
+    # Current liabilities
+    "short_term_bank_borrowings": "aka Overdrafts, Trust receipts (TRs), Bill discounting, Short term loans, Working capital loans, Facilities from banks — only when genuinely short-term-only with no long-term counterpart",
+    "short_term_portion_of_long_term_debt": "aka Current maturity of term loans, CPLTD, Current portion of bank borrowings",
+    "trade_payables": "aka Accounts payable, Trade creditors, Suppliers payable",
+    "advances_received": "aka Advances from customers, Deferred revenue, Unearned income, Contract liabilities",
+    "due_to_related_parties_current": "aka Due to shareholders, Due to directors, Due to sister companies, Intercompany payables",
+    "lease_liabilities_current": "aka Current portion of lease liabilities",
+    "accrued_expenses_and_other_payable": "aka Accrued expenses, Income tax payable, Corporate Tax provision, VAT payable, Dividends payable, Provision for leave salary, Accrued interest, Staff payables — default bucket for unmatched current liabilities",
+    # Income statement
+    "net_revenue": "aka Turnover, Sales, Revenue from contracts with customers, Fee income, Service income, Operating income",
+    "cost_of_sales": "aka Direct costs, Cost of goods sold (COGS), Cost of services, Materials consumed, Direct labor, Subcontracting costs",
+    "ga_and_selling_expenses": "aka SG&A, Operating expenses, Salaries & wages (if not in COGS), Rent, Marketing, Professional fees, Utilities",
+    "management_remuneration": "aka Directors' fees, Key management compensation, Executive remuneration",
+    "interest_expenses": "aka Finance costs, Bank charges, Borrowing costs, Mark-up on loans, Interest on overdrafts",
+    "tax_expenses": "aka Corporate tax expense, Provision for taxation, Deferred tax expense, Zakat (if applicable)",
+    "depreciation": "aka Depreciation and amortization (operating), Amortization of intangible assets, Depreciation of ROU assets",
+    "other_non_operating_income": "aka Foreign exchange gains, Gain on disposal of assets, Interest income, Dividend income, Miscellaneous income",
 }
 
 
@@ -59,32 +109,37 @@ def _format_field_list() -> str:
     lines.append("NON-CURRENT ASSETS (Statement of Financial Position):")
     for row, (name, label) in sorted(ASSET_ROWS.items()):
         if row < 19:
-            hint_str = f"  [{_ASSET_FIELD_HINTS[name]}]" if name in _ASSET_FIELD_HINTS else ""
+            hint_str = f"  [{_FIELD_ALIASES[name]}]" if name in _FIELD_ALIASES else ""
             lines.append(f"  - {name}: \"{label}\"{hint_str}")
     lines.append("\nCURRENT ASSETS:")
     for row, (name, label) in sorted(ASSET_ROWS.items()):
         if row >= 19:
-            hint_str = f"  [{_ASSET_FIELD_HINTS[name]}]" if name in _ASSET_FIELD_HINTS else ""
+            hint_str = f"  [{_FIELD_ALIASES[name]}]" if name in _FIELD_ALIASES else ""
             lines.append(f"  - {name}: \"{label}\"{hint_str}")
     lines.append("\nEQUITY:")
     for row, (name, label) in sorted(LIABILITY_EQUITY_ROWS.items()):
         if row < 19:
-            lines.append(f"  - {name}: \"{label}\"")
+            hint_str = f"  [{_FIELD_ALIASES[name]}]" if name in _FIELD_ALIASES else ""
+            lines.append(f"  - {name}: \"{label}\"{hint_str}")
     lines.append("\nNON-CURRENT LIABILITIES:")
     for row, (name, label) in sorted(LIABILITY_EQUITY_ROWS.items()):
         if 19 <= row < 27:
-            lines.append(f"  - {name}: \"{label}\"")
+            hint_str = f"  [{_FIELD_ALIASES[name]}]" if name in _FIELD_ALIASES else ""
+            lines.append(f"  - {name}: \"{label}\"{hint_str}")
     lines.append("\nCURRENT LIABILITIES:")
     for row, (name, label) in sorted(LIABILITY_EQUITY_ROWS.items()):
         if row >= 27:
-            lines.append(f"  - {name}: \"{label}\"")
+            hint_str = f"  [{_FIELD_ALIASES[name]}]" if name in _FIELD_ALIASES else ""
+            lines.append(f"  - {name}: \"{label}\"{hint_str}")
     lines.append(
         "\nINCOME STATEMENT (report EVERY value below as a POSITIVE magnitude, "
         "never as the negative-in-parentheses form printed in the source; sign "
         "guidance is given per field):"
     )
     for row, (name, label, hint) in sorted(INCOME_STATEMENT_ROWS.items()):
-        hint_str = f"  [{hint}]" if hint else ""
+        alias = _FIELD_ALIASES.get(name)
+        combined = "; ".join(part for part in (alias, hint) if part)
+        hint_str = f"  [{combined}]" if combined else ""
         lines.append(f"  - {name}: \"{label}\"{hint_str}")
     return "\n".join(lines)
 
@@ -222,24 +277,38 @@ doesn't itself present on the face of the statement:
     easy to miss because they don't sit next to Cash or next to Receivables. Every
     current-asset line on the face of the statement must map to a field or be flagged;
     do not let a short, easy-to-miss line like this fall through silently.
-  - On the LIABILITY side, "accrued_expenses_and_other_payable" is a dedicated field for
-    accruals/provisions/other-payables when a note cleanly breaks a combined "Trade and
+  - On the LIABILITY side, "accrued_expenses_and_other_payable" is BOTH (1) a dedicated
+    field for accruals/other-payables when a note cleanly breaks a combined "Trade and
     other payables" face line into two named components, e.g. "Trade payables" +
-    "Accrued expenses and other payable" — in that case, "trade_payables" gets ONLY the
-    "Trade payables" component, and "accrued_expenses_and_other_payable" gets the rest.
-    Worked example: face "Trade and other payables" 27,714,559 with note components
-    Trade payables 16,871,044 + Accrued expenses and other payable 10,843,515 (sum ✓) ->
-    trade_payables=16871044, accrued_expenses_and_other_payable=10843515. "trade_payables"
-    is ALSO the fallback catch-all for the WHOLE combined figure when no such clean note
-    split exists (e.g. an in-house/interim statement that just shows one "Trade and other
-    payables" line with no breakdown at all) — in that case put the entire figure in
-    trade_payables and leave accrued_expenses_and_other_payable null, do not guess a
-    split. It is ALSO the catch-all for any OTHER current liability that is a genuinely
-    SEPARATE face-of-statement line but has no canonical field of its own (e.g.
-    "Provisions" shown as its own line distinct from both "Trade payables" and "Accrued
-    expenses") — add that separate line's value into "trade_payables" and flag what was
-    added. There is no generic "other current liabilities" field beyond these two, so
-    every unmatched current liability belongs in one of them, combined, never dropped.
+    "Accrued expenses and other payable", AND (2) the general "Other Current Liabilities"
+    catch-all for ANY other current liability that has no canonical field of its own —
+    e.g. Income tax payable, Corporate tax provision, VAT payable, Dividends payable,
+    Provision for leave salary, Accrued interest, Staff payables, or a separately-
+    disclosed "Provisions" line. "trade_payables" is reserved for genuine trade/supplier
+    payables ONLY (or the whole combined "Trade and other payables" figure when no note
+    split exists) — it is NOT the catch-all for unrelated liability types like a tax
+    payable; do not put a non-trade item there just because it is also a current
+    liability. Worked example (note-split case): face "Trade and other payables"
+    27,714,559 with note components Trade payables 16,871,044 + Accrued expenses and
+    other payable 10,843,515 (sum ✓) -> trade_payables=16871044,
+    accrued_expenses_and_other_payable=10843515. Worked example (catch-all case, an
+    actual confirmed failure): the face of Current Liabilities showed TWO distinct,
+    separately-labeled lines — "Income tax payable" AED 304,087 (a standalone face line)
+    and, per Note 12, "Accrued expenses" AED 134,033 — NEITHER is a trade payable, so
+    BOTH belong in accrued_expenses_and_other_payable, summed: 304,087 + 134,033 =
+    438,120. Extracting only the accrued expenses (134,033, because its label superficially
+    resembles the field name) and dropping the income tax payable (because its label
+    doesn't obviously match any field) silently understates Total Liabilities by 304,087
+    and is exactly the failure this instruction exists to prevent — a label not
+    resembling any canonical field's name is never a reason to omit it; it means the
+    value belongs in this catch-all instead. When no note split exists at all (an
+    in-house/interim statement with one combined "Trade and other payables" line and no
+    breakdown), put the entire figure in trade_payables and leave
+    accrued_expenses_and_other_payable null rather than guessing a split. There is no
+    generic "other current liabilities" field beyond these two, so every unmatched
+    current liability belongs in one of them — trade_payables for trade/supplier
+    payables, accrued_expenses_and_other_payable for everything else — combined, never
+    dropped.
   - "loans_from_related_party" vs "due_to_related_parties_current": a source may show
     TWO distinct related-party liability lines that are easy to conflate. "loans_from_
     related_party" is a funding-type balance — an explicit loan/borrowing FROM a related
@@ -292,6 +361,27 @@ doesn't itself present on the face of the statement:
     on the liability side above — both a generic "related party" line and a
     specifically-named shareholder/director line belong to the same related-party
     bucket, they are not different categories.)
+    NEVER STOP AT THE FIRST LABEL-MATCH: a confirmed real failure was caused by matching
+    a line literally titled "Due from related parties" and then treating the search as
+    done, missing a SECOND, separately-named related-party receivable line sitting
+    elsewhere in Current Assets that had no "related part(y/ies)" wording in its label at
+    all. Before finalizing this field, scan the ENTIRE Current Assets (and, separately,
+    Non-Current Assets) section of the face of the statement — not just lines containing
+    the literal phrase "related part" — for every line whose counterparty is a
+    shareholder, director, parent, subsidiary, sister company, joint venture, or associate
+    (all related parties by definition), and add ALL of them together into this one field.
+    A generically-labeled "Due from related parties" line existing does NOT mean the
+    search is complete; a specifically-named line (a shareholder, a director, a named
+    affiliate) is A SEPARATE, ADDITIONAL related-party receivable, not a duplicate or an
+    alternate phrasing of the generic line, and both must be summed. Worked example (an
+    actual confirmed case): the face of Current Assets showed TWO distinct lines — "Due
+    from related parties" AED 103,129 AND, elsewhere on the same page, "Due from a
+    Shareholder" AED 55,949,707 — the correct due_from_related_parties_current is
+    103,129 + 55,949,707 = 56,052,836 (both summed into ONE number in "values"), with a
+    flag noting both components. Reporting only 103,129 and silently dropping the
+    55,949,707 shareholder line (because it was found via an exact-text match on "related
+    part(y/ies)" that stopped once one hit was found) understates Total Assets by the
+    full 55,949,707 and is exactly the failure this instruction exists to prevent.
     CRITICAL DIRECTION CHECK — do not let the word "shareholder" pull this line onto the
     liability/equity side: "Due FROM a Shareholder" (or "Due from Director") is money the
     shareholder OWES the company — it is an ASSET, and belongs ONLY in
@@ -303,10 +393,7 @@ doesn't itself present on the face of the statement:
     reduction, which is not what the source presents. Confirm which side of the
     Statement of Financial Position (Assets, vs Equity/Liabilities) the line physically
     sits on in the source — that placement decides the field, not the word
-    "shareholder" appearing in the label. Worked example: "Due from a Shareholder" AED
-    55,949,707 shown under Current Assets -> due_from_related_parties_current=55949707,
-    and it must NOT also appear in loans_from_related_party or as a negative in
-    partners_current_account.
+    "shareholder" appearing in the label.
 
 TRADE RECEIVABLES: when the face of the Statement of Financial Position shows ONE
 combined line (typically "Trade and other receivables" or "Trade and other receivables,
